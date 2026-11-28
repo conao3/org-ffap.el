@@ -1,4 +1,8 @@
-# org-ffap.el
+<p align="center"><img src="docs/assets/banner.png" alt="org-ffap.el: Record the file and line numbers of code you paste into Org mode" width="880"></p>
+<p align="center"><strong>Record the file and line numbers of code you paste into Org mode</strong></p>
+<p align="center"><a href="https://elispore.conao3.com/?q=repo:conao3/org-ffap.el"><img src="https://img.shields.io/static/v1?label=elispore&message=org-ffap.el&color=c96442" alt="Elispore"></a> <a href="https://github.com/conao3/org-ffap.el/stargazers"><img src="https://img.shields.io/github/stars/conao3/org-ffap.el?style=flat" alt="GitHub stars"></a></p>
+<p align="center"><a href="#installation">Install</a> | <a href="#usage">Usage</a> | <a href="#configuration">Configuration</a> | <a href="#license">License</a></p>
+<h1>org-ffap.el</h1>
 
 Track source file origins for code snippets in Org mode.
 
