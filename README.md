@@ -25,34 +25,45 @@ Clone the repository and add it to your load path:
 
 ```elisp
 (add-to-list 'load-path "/path/to/org-ffap.el")
-(require 'org-src-ffap)
+(require 'org-ffap)
+(org-ffap-mode 1)
 ```
 
 ### use-package
 
 ```elisp
-(use-package org-src-ffap
-  :load-path "/path/to/org-ffap.el")
+(use-package org-ffap
+  :load-path "/path/to/org-ffap.el"
+  :config
+  (org-ffap-mode 1))
 ```
 
 ## Usage
 
-Once loaded, org-ffap works automatically:
+With `org-ffap-mode` enabled:
 
 1. Copy code from any file using `kill-ring-save` (M-w)
 2. Navigate to an Org mode buffer
 3. Position cursor inside a source block
 4. Yank with `yank` (C-y)
 
-The package inserts headers above the pasted content indicating the source location:
+The package inserts two links above the block. Use `C-c C-o` on either link to open the corresponding line in the original file.
 
 ```org
-#+source-bgn: /path/to/file.el:10
-#+source-end: /path/to/file.el:25
+[[ffap:/path/to/file.el::10][#+source-bgn: /path/to/file.el:10]]
+[[ffap:/path/to/file.el::25][#+source-end: /path/to/file.el:25]]
 #+begin_src elisp
 (your copied code here)
 #+end_src
 ```
+
+Link directly to a named Org source block with `[[ffap:::greeting]]`
+in the same buffer or `[[ffap:examples.org::greeting]]` in another file.
+The target block must have a `#+name: greeting` line. A missing block
+reports an error at the original link.
+
+Use `M-x org-ffap-mode` to toggle source tracking. Existing links can be
+followed whenever the package is loaded.
 
 ## Configuration
 
@@ -75,8 +86,10 @@ Control which block types trigger source tracking:
 
 ## Requirements
 
-- Emacs 24.1 or later
-- Org mode
+- Emacs 26.1 or later
+- Org 9.1 or later
+
+Run `make check` with Emacs and Keg on your PATH to lint, build, and test.
 
 ## License
 

@@ -1,0 +1,5 @@
+(source gnu melpa)
+
+(package
+ (org-ffap
+  (recipe . (org-ffap :fetcher github :repo "conao3/org-ffap.el"))))

@@ -1,9 +1,12 @@
-;;; org-src-ffap.el ---                              -*- lexical-binding: t; -*-
+;;; org-ffap.el --- Follow Org source locations  -*- lexical-binding: t; -*-
 
 ;; Copyright (C) 2018  Naoya Yamashita
 
-;; Author: Naoya Yamashita <conao@Naoya-MacBook-Air.local>
-;; Keywords: org-mode
+;; Author: Naoya Yamashita <conao3@gmail.com>
+;; Keywords: outlines
+;; Version: 0.1.0
+;; Package-Requires: ((emacs "26.1") (org "9.1"))
+;; URL: https://github.com/conao3/org-ffap.el
 
 ;; This program is free software; you can redistribute it and/or modify
 ;; it under the terms of the GNU General Public License as published by
@@ -20,81 +23,136 @@
 
 ;;; Commentary:
 
-;; org-src-ffap adds ffap link to src block in org-mode.
+;; Enable `org-ffap-mode' to record where snippets copied with
+;; `kill-ring-save' came from when yanking them into Org source or
+;; example blocks.  Follow the generated links with \[org-open-at-point].
+;; To link to a named Org source block, use [[ffap:FILE::NAME]] or,
+;; within the same buffer, [[ffap:::NAME]].
 
 ;;; Code:
 
 (require 'org)
 (require 'org-element)
+(require 'ob-core)
 
 (defgroup org-ffap nil
-  "Add ffap link to src block in org-mode."
+  "Follow source locations in Org."
   :group 'org)
 
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;;
-;; variables
-;;
-
 (defcustom org-ffap-begin-header "#+source-bgn:"
-  "Begin header for org-ffap."
+  "Label for the link to the first copied line."
+  :type 'string
   :group 'org-ffap)
 
 (defcustom org-ffap-end-header "#+source-end:"
-  "End header for org-ffap."
+  "Label for the link to the last copied line."
+  :type 'string
   :group 'org-ffap)
 
 (defcustom org-ffap-enable-env-alist '(src-block example-block)
-  "Enable org-ffap in those environment blocks."
+  "Org element types in which yanking records the source location."
+  :type '(repeat symbol)
   :group 'org-ffap)
 
-(defvar org-ffap-data nil
-  "Store point information at killing.
-Org-ffap internal data.  Should not Change.")
+(defvar org-ffap--sources (make-hash-table :test 'eq :weakness 'key)
+  "Map copied kill ring strings to their source file and line range.")
 
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;;
-;; functions
-;;
+(defun org-ffap--follow (path &optional _arg)
+  "Follow PATH to a file line or a named Org source block."
+  (unless (string-match "\\`\\(.*\\)::\\(.+\\)\\'" path)
+    (user-error "Expected an ffap link of the form FILE::LINE or FILE::NAME"))
+  (let* ((file (match-string 1 path))
+         (target (match-string 2 path))
+         (line (and (string-match-p "\\`[1-9][0-9]*\\'" target)
+                    (string-to-number target)))
+         (buffer (if (equal file "")
+                     (current-buffer)
+                   (unless (and (file-readable-p file)
+                                (not (file-directory-p file)))
+                     (user-error "Cannot read source file: %s" file))
+                   (find-file-noselect file)))
+         (destination
+          (with-current-buffer buffer
+            (org-with-wide-buffer
+             (cond
+              (line
+               (goto-char (point-min))
+               (when (and (= (forward-line (1- line)) 0)
+                          (or (= line 1) (< (point) (point-max))))
+                 (point)))
+              ((derived-mode-p 'org-mode)
+               (org-babel-find-named-block target)))))))
+    (unless destination
+      (if line
+          (user-error "Source line %d not found" line)
+        (user-error "Source block %s not found" target)))
+    (org-mark-ring-push)
+    (unless (eq buffer (current-buffer))
+      (switch-to-buffer buffer))
+    (unless (<= (point-min) destination (point-max))
+      (widen))
+    (goto-char destination)
+    (when (derived-mode-p 'org-mode)
+      (org-reveal))))
 
-(defun org-ffap-store-point (beg end &optional region)
-  "Killing with store point data.
-This function will run before `kill-ring-save'(BEG END &optional REGION)"
-  (let ((begin-line (save-excursion
-                      (goto-char beg)
-                      (string-to-number (format-mode-line "%l"))))
-        (end-line   (save-excursion
-                      (goto-char end)
-                      (string-to-number (format-mode-line "%l")))))
-    (setq org-ffap-data `("store-point"
-                          :file-name ,buffer-file-name
-                          :begin ,beg
-                          :end ,end
-                          :begin-line ,begin-line
-                          :end-line ,end-line))))
+(defun org-ffap--copy (copy beg end &optional region)
+  "Call COPY with BEG, END and REGION and record the copied location."
+  (let ((previous (car kill-ring))
+        (file buffer-file-name))
+    (prog1 (funcall copy beg end region)
+      (when (and file beg end (/= beg end)
+                 (car kill-ring) (not (eq previous (car kill-ring))))
+        (puthash (car kill-ring)
+                 (list file
+                       (line-number-at-pos (min beg end) t)
+                       (line-number-at-pos (1- (max beg end)) t))
+                 org-ffap--sources)))))
 
-(defun org-ffap-yank-with-point (&optional arg)
-  "Yank with point data when `org-mode' buffer.
-This function will run before `yank'(&optional ARG)"
-  (when (eq major-mode 'org-mode)
-    (let* ((type  (org-element-at-point))
-           (env   (car type))
-           (plist (cadr type))
-           (store (cdr org-ffap-data)))
-      (when (memq env org-ffap-enable-env-alist)
-        (save-excursion
-          (goto-char (plist-get plist :begin))
-          (insert (format "%s %s:%s\n"
-                          org-ffap-begin-header
-                          (plist-get store :file-name)
-                          (plist-get store :begin-line)))
-          (insert (format "%s %s:%s\n"
-                          org-ffap-end-header
-                          (plist-get store :file-name)
-                          (plist-get store :end-line))))))))
+(defun org-ffap--line-link (label file line)
+  "Make an Org link labeled LABEL for FILE at LINE."
+  (with-no-warnings
+    (org-make-link-string (format "ffap:%s::%d" file line)
+                          (format "%s %s:%d" label file line))))
 
-(advice-add 'kill-ring-save :before 'org-ffap-store-point)
-(advice-add 'yank :before 'org-ffap-yank-with-point)
+(defun org-ffap--yank (yank &optional arg)
+  "Call YANK with ARG and insert links above an eligible Org element."
+  (let* ((element (and (derived-mode-p 'org-mode) (org-element-at-point)))
+         (begin (and (memq (org-element-type element)
+                           org-ffap-enable-env-alist)
+                     (org-element-property :begin element))))
+    (prog1 (funcall yank arg)
+      (when begin
+        (pcase (gethash (car kill-ring-yank-pointer) org-ffap--sources)
+          (`(,file ,first-line ,last-line)
+           (save-excursion
+             (goto-char begin)
+             (let ((start (point-marker))
+                   (undo yank-undo-function))
+               (insert (org-ffap--line-link org-ffap-begin-header file first-line)
+                       "\n"
+                       (org-ffap--line-link org-ffap-end-header file last-line)
+                       "\n")
+               (let ((end (point-marker)))
+                 (setq yank-undo-function
+                       (lambda (beg finish)
+                         (funcall (or undo #'delete-region) beg finish)
+                         (delete-region start end))))))))))))
+
+;;;###autoload
+(define-minor-mode org-ffap-mode
+  "Record source links when yanking file snippets into Org blocks."
+  :global t
+  :group 'org-ffap
+  (if org-ffap-mode
+      (progn
+        (advice-add 'kill-ring-save :around #'org-ffap--copy)
+        (advice-add 'yank :around #'org-ffap--yank))
+    (advice-remove 'kill-ring-save #'org-ffap--copy)
+    (advice-remove 'yank #'org-ffap--yank)
+    (clrhash org-ffap--sources)))
+
+(org-link-set-parameters "ffap" :follow #'org-ffap--follow)
+
 (provide 'org-src-ffap)
-;;; org-src-ffap.el ends here
-
+(provide 'org-ffap)
+;;; org-ffap.el ends here
