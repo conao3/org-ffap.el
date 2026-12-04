@@ -34,6 +34,7 @@
 (require 'org)
 (require 'org-element)
 (require 'ob-core)
+(require 'url-util)
 
 (defgroup org-ffap nil
   "Follow source locations in Org."
@@ -57,6 +58,19 @@
 (defvar org-ffap--sources (make-hash-table :test 'eq :weakness 'key)
   "Map copied kill ring strings to their source file and line range.")
 
+(defun org-ffap--source-file (file)
+  "Open FILE, accepting the percent escapes used by older Org links."
+  (let ((decoded (when (string-match-p "%[[:xdigit:]][[:xdigit:]]" file)
+                   (decode-coding-string
+                    (url-unhex-string (encode-coding-string file 'utf-8))
+                    'utf-8))))
+    (cond
+     ((and (file-readable-p file) (not (file-directory-p file)))
+      (find-file-noselect file))
+     ((and decoded (file-readable-p decoded) (not (file-directory-p decoded)))
+      (find-file-noselect decoded))
+     (t (user-error "Cannot read source file: %s" file)))))
+
 (defun org-ffap--follow (path &optional _arg)
   "Follow PATH to a file line or a named Org source block."
   (unless (string-match "\\`\\(.*\\)::\\(.+\\)\\'" path)
@@ -67,10 +81,7 @@
                     (string-to-number target)))
          (buffer (if (equal file "")
                      (current-buffer)
-                   (unless (and (file-readable-p file)
-                                (not (file-directory-p file)))
-                     (user-error "Cannot read source file: %s" file))
-                   (find-file-noselect file)))
+                   (org-ffap--source-file file)))
          (destination
           (with-current-buffer buffer
             (org-with-wide-buffer
@@ -114,29 +125,49 @@
     (org-make-link-string (format "ffap:%s::%d" file line)
                           (format "%s %s:%d" label file line))))
 
-(defun org-ffap--yank (yank &optional arg)
-  "Call YANK with ARG and insert links above an eligible Org element."
-  (let* ((element (and (derived-mode-p 'org-mode) (org-element-at-point)))
-         (begin (and (memq (org-element-type element)
-                           org-ffap-enable-env-alist)
-                     (org-element-property :begin element))))
-    (prog1 (funcall yank arg)
+(defun org-ffap--insert-source-links (position)
+  "Insert source links for the current kill ring entry at POSITION."
+  (pcase (gethash (car kill-ring-yank-pointer) org-ffap--sources)
+    (`(,file ,first-line ,last-line)
+     (save-excursion
+       (goto-char position)
+       (let ((start (point-marker))
+             (undo yank-undo-function))
+         (insert (org-ffap--line-link org-ffap-begin-header file first-line)
+                 "\n"
+                 (org-ffap--line-link org-ffap-end-header file last-line)
+                 "\n")
+         (let ((end (point-marker)))
+           (setq yank-undo-function
+                 (lambda (beg finish)
+                   (funcall (or undo #'delete-region) beg finish)
+                   (delete-region start end)))))))))
+
+(defun org-ffap--yank-at (yank arg position)
+  "Call YANK with ARG and link the eligible Org element at POSITION."
+  (let ((begin (when (derived-mode-p 'org-mode)
+                 (save-excursion
+                   (goto-char position)
+                   (let ((element (org-element-at-point)))
+                     (when (memq (org-element-type element)
+                                 org-ffap-enable-env-alist)
+                       (copy-marker (org-element-property :begin element))))))))
+    (unwind-protect
+        (prog1 (funcall yank arg)
+          (when begin
+            (org-ffap--insert-source-links begin)))
       (when begin
-        (pcase (gethash (car kill-ring-yank-pointer) org-ffap--sources)
-          (`(,file ,first-line ,last-line)
-           (save-excursion
-             (goto-char begin)
-             (let ((start (point-marker))
-                   (undo yank-undo-function))
-               (insert (org-ffap--line-link org-ffap-begin-header file first-line)
-                       "\n"
-                       (org-ffap--line-link org-ffap-end-header file last-line)
-                       "\n")
-               (let ((end (point-marker)))
-                 (setq yank-undo-function
-                       (lambda (beg finish)
-                         (funcall (or undo #'delete-region) beg finish)
-                         (delete-region start end))))))))))))
+        (set-marker begin nil)))))
+
+(defun org-ffap--yank (yank &optional arg)
+  "Call YANK with ARG and record the pasted source."
+  (org-ffap--yank-at yank arg (point)))
+
+(defun org-ffap--yank-pop (yank-pop &optional arg)
+  "Call YANK-POP with ARG and update links when replacing a yank."
+  (if (and (eq last-command 'yank) (mark t))
+      (org-ffap--yank-at yank-pop arg (min (point) (mark t)))
+    (funcall yank-pop arg)))
 
 ;;;###autoload
 (define-minor-mode org-ffap-mode
@@ -146,9 +177,11 @@
   (if org-ffap-mode
       (progn
         (advice-add 'kill-ring-save :around #'org-ffap--copy)
-        (advice-add 'yank :around #'org-ffap--yank))
+        (advice-add 'yank :around #'org-ffap--yank)
+        (advice-add 'yank-pop :around #'org-ffap--yank-pop))
     (advice-remove 'kill-ring-save #'org-ffap--copy)
     (advice-remove 'yank #'org-ffap--yank)
+    (advice-remove 'yank-pop #'org-ffap--yank-pop)
     (clrhash org-ffap--sources)))
 
 (org-link-set-parameters "ffap" :follow #'org-ffap--follow)

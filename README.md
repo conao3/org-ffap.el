@@ -48,6 +48,7 @@ With `org-ffap-mode` enabled:
 4. Yank with `yank` (C-y)
 
 The package inserts two links above the block. Use `C-c C-o` on either link to open the corresponding line in the original file.
+Use `M-y` to replace the pasted text and update its source links.
 
 ```org
 [[ffap:/path/to/file.el::10][#+source-bgn: /path/to/file.el:10]]

@@ -42,6 +42,36 @@
       (should (= (point) origin))
       (should (eq (current-buffer) buffer)))))
 
+(ert-deftest org-ffap-test-follow-percent-escaped-file ()
+  (let* ((file (make-temp-file "org-ffap [日本] " nil ".txt" "one\ntwo\n"))
+         (encoded (url-hexify-string (file-name-nondirectory file)))
+         (literal (expand-file-name encoded (file-name-directory file))))
+    (unwind-protect
+        (save-window-excursion
+          (with-temp-buffer
+            (org-mode)
+            (setq default-directory (file-name-directory file))
+            (save-current-buffer
+              (insert (format "[[ffap:./%s::2]]" encoded))
+              (goto-char (point-min))
+              (org-open-at-point)
+              (with-current-buffer (window-buffer)
+                (should (equal buffer-file-name file))
+                (should (looking-at "two"))))
+            (write-region "first\nliteral\n" nil literal nil 'silent)
+            (erase-buffer)
+            (insert (org-ffap--line-link "Source" literal 2))
+            (goto-char (point-min))
+            (org-open-at-point)
+            (with-current-buffer (window-buffer)
+              (should (equal buffer-file-name literal))
+              (should (looking-at "literal")))))
+      (dolist (path (list file literal))
+        (when (get-file-buffer path)
+          (kill-buffer (get-file-buffer path)))
+        (when (file-exists-p path)
+          (delete-file path))))))
+
 (ert-deftest org-ffap-test-copy-yank-and-follow ()
   (let ((file (make-temp-file "org-ffap [source] " nil ".txt" "one\ntwo\nthree\nfour\n"))
         (kill-ring nil)
@@ -101,6 +131,7 @@
             (org-ffap-mode -1)
             (should-not (advice-member-p #'org-ffap--copy 'kill-ring-save))
             (should-not (advice-member-p #'org-ffap--yank 'yank))
+            (should-not (advice-member-p #'org-ffap--yank-pop 'yank-pop))
             (insert snippet)
             (goto-char (point-min))
             (forward-line 1)
@@ -108,7 +139,7 @@
             (should (equal (buffer-string) "#+begin_example\ntracked\n#+end_example\n"))))
       (org-ffap-mode -1))))
 
-(ert-deftest org-ffap-test-yank-pop-removes-old-links ()
+(ert-deftest org-ffap-test-yank-pop-updates-links ()
   (let ((kill-ring nil)
         (kill-ring-yank-pointer nil)
         (interprogram-cut-function nil)
@@ -116,22 +147,30 @@
     (unwind-protect
         (progn
           (org-ffap-mode 1)
-          (kill-new "replacement")
-          (with-temp-buffer
-            (setq buffer-file-name "/tmp/example.txt")
-            (insert "tracked")
-            (kill-ring-save (point-min) (point-max)))
+          (kill-new "untracked")
+          (dolist (name '("older" "newer"))
+            (with-temp-buffer
+              (setq buffer-file-name (format "/tmp/%s.txt" name))
+              (insert name)
+              (kill-ring-save (point-min) (point-max))))
           (with-temp-buffer
             (org-mode)
             (insert "#+begin_example\n\n#+end_example\n")
             (goto-char (point-min))
             (forward-line 1)
             (yank)
-            (should (looking-back "tracked" (- (point) 7)))
-            (should (string-prefix-p "[[ffap:" (buffer-string)))
             (let ((last-command 'yank))
-              (yank-pop 1))
-            (should (equal (buffer-string) "#+begin_example\nreplacement\n#+end_example\n"))))
+              (dolist (name '("newer" "older" "untracked" "newer"))
+                (let ((body (format "#+begin_example\n%s\n#+end_example\n" name))
+                      (file (format "/tmp/%s.txt" name)))
+                  (should (equal (buffer-string)
+                                 (if (equal name "untracked")
+                                     body
+                                   (concat
+                                    (org-ffap--line-link org-ffap-begin-header file 1) "\n"
+                                    (org-ffap--line-link org-ffap-end-header file 1) "\n"
+                                    body)))))
+                (yank-pop 1)))))
       (org-ffap-mode -1))))
 
 (ert-deftest org-ffap-test-custom-types ()
