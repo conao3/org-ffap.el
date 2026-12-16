@@ -178,4 +178,125 @@
   (should (eq (get 'org-ffap-end-header 'custom-type) 'string))
   (should (equal (get 'org-ffap-enable-env-alist 'custom-type) '(repeat symbol))))
 
+(defmacro org-ffap-test-with-tracking (&rest body)
+  "Run BODY with tracking enabled and an isolated kill ring."
+  (declare (indent 0) (debug t))
+  `(let ((kill-ring nil)
+         (kill-ring-yank-pointer nil)
+         (interprogram-cut-function nil)
+         (interprogram-paste-function nil))
+     (unwind-protect
+         (progn (org-ffap-mode 1) ,@body)
+       (org-ffap-mode -1))))
+
+(defun org-ffap-test-copy-snippet (file snippet)
+  "Copy synthetic SNIPPET from a buffer visiting FILE."
+  (with-temp-buffer
+    (setq buffer-file-name file)
+    (insert snippet)
+    (kill-ring-save (point-min) (point-max))))
+
+(ert-deftest org-ffap-test-yank-only-tracks-block-body ()
+  (org-ffap-test-with-tracking
+    (org-ffap-test-copy-snippet "/tmp/sample.txt" "code")
+    (dolist (block '("src text" "example"))
+      (let* ((type (car (split-string block)))
+             (template (format "#+name: sample\n#+begin_%s\n\n#+end_%s\n \n" block type)))
+        (dolist (line '(0 1 3 4))
+          (with-temp-buffer
+            (org-mode)
+            (insert template)
+            (goto-char (point-min))
+            (forward-line line)
+            (let ((expected (concat (buffer-substring (point-min) (point))
+                                    "code" (buffer-substring (point) (point-max)))))
+              (yank)
+              (should (equal (buffer-string) expected)))))
+        (with-temp-buffer
+          (org-mode)
+          ;; A closing delimiter without a final newline still bounds the body.
+          (insert (format "#+begin_%s\n\n#+end_%s" block type))
+          (goto-char (point-min))
+          (forward-line 1)
+          (yank)
+          (should (equal (buffer-substring (mark) (point)) "code"))
+          (goto-char (point-min))
+          (should (eq (org-element-type (org-element-context)) 'link)))))))
+
+(ert-deftest org-ffap-test-yank-keeps-block-in-list ()
+  (org-ffap-test-with-tracking
+    (kill-new "replacement")
+    (org-ffap-test-copy-snippet "/tmp/sample.txt" "code")
+    (with-temp-buffer
+      (org-mode)
+      (insert "- List item\n  #+name: snippet\n  #+begin_example\n  \n  #+end_example\n- Next item\n")
+      (goto-char (point-min))
+      (forward-line 3)
+      (end-of-line)
+      (yank)
+      (save-excursion
+        (goto-char (point-min))
+        (forward-line 1)
+        (should (looking-at-p "  \\[\\[ffap:"))
+        (forward-line 1)
+        (should (looking-at-p "  \\[\\[ffap:")))
+      (let* ((tree (org-element-parse-buffer))
+             (block (org-element-map tree 'example-block #'identity nil t)))
+        (should (equal (org-element-property :name block) "snippet"))
+        (should (eq (org-element-type (org-element-property :parent block)) 'item))
+        (should (= (length (org-element-map tree 'plain-list #'identity)) 1)))
+      (let ((last-command 'yank))
+        (yank-pop 1))
+      (should (equal (buffer-string)
+                     "- List item\n  #+name: snippet\n  #+begin_example\n  replacement\n  #+end_example\n- Next item\n")))))
+
+(ert-deftest org-ffap-test-relative-links-follow-after-project-moves ()
+  (let* ((root (make-temp-file "org-ffap-" t))
+         (project (expand-file-name "project" root))
+         (moved (expand-file-name "moved" root))
+         (notes (expand-file-name "notes/" project))
+         (source (expand-file-name "example [sample].txt" project))
+         (destination (expand-file-name "notes/notes.org" moved))
+         (moved-source (expand-file-name (file-name-nondirectory source) moved))
+         (org-ffap-relative-links t)
+         rendered)
+    (unwind-protect
+        (save-window-excursion
+          (make-directory notes t)
+          (write-region "first\nsecond\n" nil source nil 'silent)
+          (org-ffap-test-with-tracking
+            (with-current-buffer (find-file-noselect source)
+              (goto-char (point-min))
+              (forward-line 1)
+              (kill-ring-save (point) (point-max)))
+            (kill-buffer (get-file-buffer source))
+            (dolist (file-backed '(nil t))
+              (with-temp-buffer
+                (org-mode)
+                (setq default-directory notes
+                      buffer-file-name (when file-backed (expand-file-name "notes.org" notes)))
+                (insert "#+begin_src text\n\n#+end_src\n")
+                (goto-char (point-min))
+                (forward-line 1)
+                (yank)
+                (goto-char (point-min))
+                (should (equal (org-element-property :path (org-element-context))
+                               (concat (if file-backed "../example [sample].txt" source) "::2")))
+                (when file-backed
+                  (setq rendered (buffer-string))))))
+          (rename-file project moved)
+          (with-temp-buffer
+            (org-mode)
+            (setq default-directory (file-name-directory destination)
+                  buffer-file-name destination)
+            (insert rendered)
+            (goto-char (point-min))
+            (org-open-at-point)
+            (with-current-buffer (window-buffer)
+              (should (equal buffer-file-name moved-source))
+              (should (looking-at "second")))))
+      (when (get-file-buffer moved-source)
+        (kill-buffer (get-file-buffer moved-source)))
+      (delete-directory root t))))
+
 ;;; org-ffap-tests.el ends here

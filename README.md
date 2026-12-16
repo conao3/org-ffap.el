@@ -44,7 +44,7 @@ With `org-ffap-mode` enabled:
 
 1. Copy code from any file using `kill-ring-save` (M-w)
 2. Navigate to an Org mode buffer
-3. Position cursor inside a source block
+3. Put the cursor in the body of a source or example block, between its opening and closing lines
 4. Yank with `yank` (C-y)
 
 The package inserts two links above the block. Use `C-c C-o` on either link to open the corresponding line in the original file.
@@ -76,6 +76,14 @@ Modify the header format:
 (setq org-ffap-begin-header "#+source-bgn:")
 (setq org-ffap-end-header "#+source-end:")
 ```
+
+### Relative paths
+
+Set `org-ffap-relative-links` to `t` to keep source links portable when you
+move an Org note and its source files together. Paths are relative to the
+Org buffer's default directory, normally the directory containing the note.
+The default is to use absolute paths; buffers that don't visit a file also
+keep absolute paths.
 
 ### Supported Environments
 

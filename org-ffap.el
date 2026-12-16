@@ -55,6 +55,13 @@
   :type '(repeat symbol)
   :group 'org-ffap)
 
+(defcustom org-ffap-relative-links nil
+  "Whether generated links in file-backed Org buffers use relative paths.
+Paths are relative to the destination buffer's \`default-directory'.
+Keep absolute paths in buffers that do not visit a file."
+  :type 'boolean
+  :group 'org-ffap)
+
 (defvar org-ffap--sources (make-hash-table :test 'eq :weakness 'key)
   "Map copied kill ring strings to their source file and line range.")
 
@@ -131,17 +138,41 @@
     (`(,file ,first-line ,last-line)
      (save-excursion
        (goto-char position)
-       (let ((start (point-marker))
-             (undo yank-undo-function))
-         (insert (org-ffap--line-link org-ffap-begin-header file first-line)
-                 "\n"
-                 (org-ffap--line-link org-ffap-end-header file last-line)
-                 "\n")
-         (let ((end (point-marker)))
-           (setq yank-undo-function
-                 (lambda (beg finish)
-                   (funcall (or undo #'delete-region) beg finish)
-                   (delete-region start end)))))))))
+       (let ((line-beginning (line-beginning-position)))
+         (skip-chars-forward " \t")
+         (let* ((padding (if (= line-beginning position)
+                             (buffer-substring-no-properties position (point))
+                           (make-string (current-column) ?\s)))
+                (start (point-marker))
+                (undo yank-undo-function)
+                (path (if (and org-ffap-relative-links buffer-file-name)
+                          (file-relative-name file default-directory)
+                        file)))
+           (insert (org-ffap--line-link org-ffap-begin-header path first-line)
+                   "\n" padding
+                   (org-ffap--line-link org-ffap-end-header path last-line)
+                   "\n" padding)
+           (let ((end (point-marker)))
+             (setq yank-undo-function
+                   (lambda (beg finish)
+                     (funcall (or undo #'delete-region) beg finish)
+                     (delete-region start end))))))))))
+
+(defun org-ffap--block-body-p (element position)
+  "Return non-nil if POSITION is in the body of source or example ELEMENT."
+  (save-excursion
+    (let ((opening (org-element-property :post-affiliated element))
+          (end (org-element-property :end element)))
+      (goto-char opening)
+      (let ((body-start (line-beginning-position 2)))
+        (when (<= body-start position)
+          ;; The element ends after any trailing blank lines.  Start on the
+          ;; last character it owns, also when the closing line has no newline.
+          (goto-char (1- end))
+          (beginning-of-line)
+          (while (and (> (point) opening) (looking-at-p "[ \t\r]*$"))
+            (forward-line -1))
+          (< position (point)))))))
 
 (defun org-ffap--yank-at (yank arg position)
   "Call YANK with ARG and link the eligible Org element at POSITION."
@@ -149,8 +180,11 @@
                  (save-excursion
                    (goto-char position)
                    (let ((element (org-element-at-point)))
-                     (when (memq (org-element-type element)
-                                 org-ffap-enable-env-alist)
+                     (when (and (memq (org-element-type element)
+                                      org-ffap-enable-env-alist)
+                                (or (not (memq (org-element-type element)
+                                               '(src-block example-block)))
+                                    (org-ffap--block-body-p element position)))
                        (copy-marker (org-element-property :begin element))))))))
     (unwind-protect
         (prog1 (funcall yank arg)
