@@ -280,7 +280,8 @@
                 (forward-line 1)
                 (yank)
                 (goto-char (point-min))
-                (should (equal (org-element-property :path (org-element-context))
+                (should (equal (url-unhex-string
+                                (org-element-property :path (org-element-context)))
                                (concat (if file-backed "../example [sample].txt" source) "::2")))
                 (when file-backed
                   (setq rendered (buffer-string))))))
