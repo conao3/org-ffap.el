@@ -14,6 +14,32 @@
     (org-mark-ring-goto)
     (should (= (point) (point-min)))))
 
+(ert-deftest org-ffap-test-roundtrip-local-block-name ()
+  (with-temp-buffer
+    (org-mode)
+    (insert "[[ffap:::build::test]]\n\n"
+            "#+name: build::test\n#+begin_src text\nhi\n#+end_src\n")
+    (goto-char (point-min))
+    (org-open-at-point)
+    (should (looking-at "#\\+begin_src"))))
+
+(ert-deftest org-ffap-test-roundtrip-newline-file ()
+  (let ((file (make-temp-file "::org-ffap%20\nsource" nil ".txt" "one\ntwo\n")))
+    (unwind-protect
+        (save-window-excursion
+          (with-temp-buffer
+            (org-mode)
+            (setq default-directory (file-name-directory file))
+            (insert (org-ffap--line-link "Source" (file-relative-name file) 2))
+            (goto-char (point-min))
+            (org-open-at-point)
+            (with-current-buffer (window-buffer)
+              (should (equal buffer-file-name file))
+              (should (looking-at "two")))))
+      (when (get-file-buffer file)
+        (kill-buffer (get-file-buffer file)))
+      (delete-file file))))
+
 (ert-deftest org-ffap-test-follow-external-block ()
   (let ((file (make-temp-file "org-ffap " nil ".org" "#+name: hello\n#+begin_src text\nhi\n#+end_src\n")))
     (unwind-protect

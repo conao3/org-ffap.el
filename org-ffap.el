@@ -69,8 +69,8 @@ Keep absolute paths in buffers that do not visit a file."
   "Open FILE, accepting the percent escapes used by older Org links."
   (let ((decoded (when (string-match-p "%[[:xdigit:]][[:xdigit:]]" file)
                    (decode-coding-string
-                    (url-unhex-string (encode-coding-string file 'utf-8))
-                    'utf-8))))
+                    (url-unhex-string (encode-coding-string file 'utf-8) t)
+                    'utf-8-unix))))
     (cond
      ((and (file-readable-p file) (not (file-directory-p file)))
       (find-file-noselect file))
@@ -80,7 +80,9 @@ Keep absolute paths in buffers that do not visit a file."
 
 (defun org-ffap--follow (path &optional _arg)
   "Follow PATH to a file line or a named Org source block."
-  (unless (string-match "\\`\\(.*\\)::\\(.+\\)\\'" path)
+  ;; A leading separator leaves the entire local block name intact.
+  (unless (or (string-match "\\`\\(\\)::\\(.+\\)\\'" path)
+              (string-match "\\`\\(.*\\)::\\(.+\\)\\'" path))
     (user-error "Expected an ffap link of the form FILE::LINE or FILE::NAME"))
   (let* ((file (match-string 1 path))
          (target (match-string 2 path))
@@ -128,6 +130,13 @@ Keep absolute paths in buffers that do not visit a file."
 
 (defun org-ffap--line-link (label file line)
   "Make an Org link labeled LABEL for FILE at LINE."
+  (when (string-prefix-p "::" file)
+    (setq file (concat "./" file)))
+  ;; Org folds line breaks in link paths into spaces.  Preserve literal
+  ;; percent escapes when using the legacy decoding fallback.
+  (when (string-match-p "\n" file)
+    (setq file (replace-regexp-in-string
+                "\n" "%0A" (replace-regexp-in-string "%" "%25" file))))
   (with-no-warnings
     (org-make-link-string (format "ffap:%s::%d" file line)
                           (format "%s %s:%d" label file line))))
