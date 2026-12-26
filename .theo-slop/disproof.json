@@ -1,0 +1,97 @@
+{
+  "stage": 2,
+  "base": "a8898ade61cdfcf386af95ff1b7cc7b52a86842f",
+  "environment": "Debian 13, Emacs 30.1, Org 9.7.11",
+  "ert": {
+    "passed": 13,
+    "unexpected": 0
+  },
+  "counts": {
+    "survived": 2,
+    "disproved": 1,
+    "vetoed": 0
+  },
+  "findings": [
+    {
+      "id": "F1",
+      "verdict": "survived",
+      "title": "Newline and literal percent filenames collide",
+      "location": "org-ffap.el:68-93,131-162",
+      "evidence": "I created two readable sibling files named \"a\\nb\" (actual LF) and \"a%0Ab\". With org-ffap-mode enabled, I used kill-ring-save on the first character of each, yanked into separate example blocks in file-backed Org buffers and followed each first header with org-open-at-point. Both relative links had path a%0Ab::1. Both absolute links added the same directory. All four opened the literal percent file.",
+      "decision": "The generator escapes LF only for names containing LF. The reader prefers the readable literal path. Tests at lines 26-41 and 71-99 cover each behavior separately. Distinguish newly generated targets and test both files together. Decoding first would break existing literal links. Old identical strings cannot recover their intended target."
+    },
+    {
+      "id": "F2",
+      "verdict": "disproved",
+      "title": "Fixture reuse does not clear the cleanup threshold",
+      "location": "test/org-ffap-tests.el:101-200,207-223",
+      "evidence": "The four dynamic bindings recur, but each isolates live global state. The first case needs a real file, window restoration, reversed narrowed copy and cleanup. The second exercises repeated enable and explicit advice removal. The third needs a specific kill order and replacement cycle.",
+      "decision": "The existing tracking macro and synthetic copy helper could shorten setup, but neither removes a redundant test or copy operation. The macro also appears after these tests and would need earlier definition for reliable expansion. No correctness or deterministic runtime gain justifies this refactor."
+    },
+    {
+      "id": "F3",
+      "verdict": "survived",
+      "title": "Avoid a second absolute line scan for short late selections",
+      "location": "org-ffap.el:118-129",
+      "evidence": "The two absolute lookups repeat the prefix scan. I compared them with one absolute lookup at the lower bound plus the relative line at max(beg,end) - 1 minus one, narrowed between those positions. With save-excursion around save-restriction, all 990 ordered nonempty ranges across all nonempty restrictions of \"x\\n<U+03B1>\\n\\nb\\nz\\n\" matched and retained point at the original restriction end and both bounds. This includes reversed, single-character and newline-ending copies.",
+      "decision": "The bare Stage 1 narrowing moved point from 15 to 8 for bounds 5 and 9 in \"one\\ntwo\\nthree\\n\". Preserve point and narrowing around the calculation after the copy callback. Preserve the callback result, kill-ring guards and absolute inclusive line metadata consumed by org-ffap--insert-source-links."
+    }
+  ],
+  "benchmark": {
+    "id": "F3",
+    "method": "Repeated the 10wh.md million-line workload with reversed bounds (point-max and point-max minus 203), alternating AB and BA for 12 pairs, starting AB. Each arm calculated five ranges and checked (999990 1000000). B includes point restoration. Paired geometric mean 2.020355x, lower endpoint of the same two-sided 95% log t interval 1.992353x. This measures endpoint calculation only. No claim for typical buffers or total copy time.",
+    "seconds_A_B": [
+      [
+        0.043424068,
+        0.021879972
+      ],
+      [
+        0.044689717,
+        0.022964238
+      ],
+      [
+        0.044028039,
+        0.021048487
+      ],
+      [
+        0.043536117,
+        0.021215249
+      ],
+      [
+        0.042212489,
+        0.021468731
+      ],
+      [
+        0.041526614,
+        0.020558758
+      ],
+      [
+        0.041381345,
+        0.020113988
+      ],
+      [
+        0.041050796,
+        0.020441191
+      ],
+      [
+        0.041302487,
+        0.020416724
+      ],
+      [
+        0.041779005,
+        0.020048449
+      ],
+      [
+        0.040882322,
+        0.020371276
+      ],
+      [
+        0.041134052,
+        0.020468653
+      ]
+    ]
+  },
+  "ci": "Disproved as a measured saving. The seven-version matrix runs make check on pushes and pull requests. The 7.95 runner-second projection assumes all seven stale ERT steps can be skipped at one local rate. There is no observed overlap or hosted timing. Keep both triggers and the matching action pins. No workflow lock update is needed.",
+  "compatibility": "Keep both org-ffap and org-src-ffap features, the org-ffap group, global org-ffap-mode command and variable, and all defaults and types for org-ffap-begin-header, org-ffap-end-header, org-ffap-enable-env-alist and org-ffap-relative-links. Keep kill-ring-save, yank and yank-pop advice behavior and mode-independent ffap registration for local and external lines and named blocks. Preserve relative project moves, legacy escapes and literal precedence.",
+  "veto": "No child sleeps, timeout victims or cancellation fixtures occur in the source or tests. No veto applies."
+}
