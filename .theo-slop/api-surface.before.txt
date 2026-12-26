@@ -1,0 +1,19 @@
+org-ffap.el at 76f85835428834e28c5152095dbb14ba8add6d66
+Features provided on load: org-ffap, org-src-ffap
+Custom group: org-ffap (parent org)
+Global minor mode command: (org-ffap-mode &optional ARG)
+Global mode variable: org-ffap-mode (default nil)
+Enabled advice: kill-ring-save, yank, yank-pop
+
+User options (type, default)
+org-ffap-begin-header     string          "#+source-bgn:"
+org-ffap-end-header       string          "#+source-end:"
+org-ffap-enable-env-alist (repeat symbol) (src-block example-block)
+org-ffap-relative-links   boolean         nil
+
+Org link type registered on load, independent of mode
+ffap:FILE::LINE   positive decimal line, one-based
+ffap:FILE::NAME   named Org source block
+ffap:::LINE       current buffer line
+ffap:::NAME       current buffer named Org source block
+Private org-ffap-- symbols excluded.
