@@ -66,10 +66,12 @@ Keep absolute paths in buffers that do not visit a file."
   "Map copied kill ring strings to their source file and line range.")
 
 (defun org-ffap--source-file (file)
-  "Open FILE, accepting the percent escapes used by older Org links."
+  "Open FILE, accepting the percent escapes used by older Org links.
+A trailing slash marks an escaped name from `org-ffap--line-link'."
   (let ((decoded (when (string-match-p "%[[:xdigit:]][[:xdigit:]]" file)
                    (decode-coding-string
-                    (url-unhex-string (encode-coding-string file 'utf-8) t)
+                    (url-unhex-string
+                     (encode-coding-string (directory-file-name file) 'utf-8) t)
                     'utf-8-unix))))
     (cond
      ((and (file-readable-p file) (not (file-directory-p file)))
@@ -122,21 +124,29 @@ Keep absolute paths in buffers that do not visit a file."
     (prog1 (funcall copy beg end region)
       (when (and file beg end (/= beg end)
                  (car kill-ring) (not (eq previous (car kill-ring))))
-        (puthash (car kill-ring)
-                 (list file
-                       (line-number-at-pos (min beg end) t)
-                       (line-number-at-pos (1- (max beg end)) t))
-                 org-ffap--sources)))))
+        (let* ((first (min beg end))
+               (last (1- (max beg end)))
+               (first-line (line-number-at-pos first t))
+               ;; Count from FIRST to avoid scanning the preceding text again.
+               (last-line (save-excursion
+                            (save-restriction
+                              (narrow-to-region first last)
+                              (+ first-line -1 (line-number-at-pos last))))))
+          (puthash (car kill-ring) (list file first-line last-line)
+                   org-ffap--sources))))))
 
 (defun org-ffap--line-link (label file line)
   "Make an Org link labeled LABEL for FILE at LINE."
   (when (string-prefix-p "::" file)
     (setq file (concat "./" file)))
   ;; Org folds line breaks in link paths into spaces.  Preserve literal
-  ;; percent escapes when using the legacy decoding fallback.
+  ;; percent escapes when using the legacy decoding fallback.  A regular
+  ;; file cannot be opened with a trailing slash, so adding one keeps the
+  ;; escaped name from matching a file literally named "a%0Ab".
   (when (string-match-p "\n" file)
-    (setq file (replace-regexp-in-string
-                "\n" "%0A" (replace-regexp-in-string "%" "%25" file))))
+    (setq file (concat (replace-regexp-in-string
+                        "\n" "%0A" (replace-regexp-in-string "%" "%25" file))
+                       "/")))
   (with-no-warnings
     (org-make-link-string (format "ffap:%s::%d" file line)
                           (format "%s %s:%d" label file line))))

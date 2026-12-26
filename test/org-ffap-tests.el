@@ -40,6 +40,65 @@
         (kill-buffer (get-file-buffer file)))
       (delete-file file))))
 
+(ert-deftest org-ffap-test-newline-and-literal-percent-files ()
+  (let* ((directory (file-name-as-directory (make-temp-file "org-ffap-" t)))
+         (files (mapcar (lambda (name) (expand-file-name name directory))
+                        '("a\nb" "a%0Ab"))))
+    (unwind-protect
+        (save-window-excursion
+          (dolist (file files)
+            (write-region "one\ntwo\n" nil file nil 'silent))
+          (dolist (file files)
+            (dolist (path (list file (file-relative-name file directory)))
+              (with-temp-buffer
+                (org-mode)
+                (setq default-directory directory)
+                (insert (org-ffap--line-link "Source" path 2))
+                (goto-char (point-min))
+                (save-current-buffer
+                  (org-open-at-point)
+                  (with-current-buffer (window-buffer)
+                    (should (equal buffer-file-name file))
+                    (should (looking-at "two")))))))
+          ;; Links made before the trailing slash still use the fallback.
+          (kill-buffer (get-file-buffer (nth 1 files)))
+          (delete-file (nth 1 files))
+          (with-current-buffer (org-ffap--source-file (nth 1 files))
+            (should (equal buffer-file-name (car files)))))
+      (dolist (file files)
+        (when (get-file-buffer file)
+          (kill-buffer (get-file-buffer file))))
+      (delete-directory directory t))))
+
+(ert-deftest org-ffap-test-copy-records-absolute-lines ()
+  (let ((text "x\nα\n\nb\nz\n")
+        (org-ffap--sources (make-hash-table :test 'eq :weakness 'key))
+        (kill-ring nil)
+        (kill-ring-yank-pointer nil)
+        (interprogram-cut-function nil)
+        (interprogram-paste-function nil))
+    (with-temp-buffer
+      (setq buffer-file-name "/tmp/sample.txt")
+      (insert text)
+      (dotimes (i (length text))
+        (dotimes (j (length text))
+          (let* ((low (1+ (min i j)))
+                 (high (+ 2 (max i j)))
+                 (reversed (> i j))
+                 (expected (list buffer-file-name
+                                 (line-number-at-pos low t)
+                                 (line-number-at-pos (1- high) t))))
+            (save-restriction
+              (narrow-to-region low (point-max))
+              (goto-char (point-max))
+              (should (eq (org-ffap--copy
+                           (lambda (&rest _) (kill-new (string ?a)) 'copied)
+                           (if reversed high low) (if reversed low high))
+                          'copied))
+              (should (equal (gethash (car kill-ring) org-ffap--sources) expected))
+              (should (= (point) (point-max) (1+ (length text))))
+              (should (= (point-min) low)))))))))
+
 (ert-deftest org-ffap-test-follow-external-block ()
   (let ((file (make-temp-file "org-ffap " nil ".org" "#+name: hello\n#+begin_src text\nhi\n#+end_src\n")))
     (unwind-protect
