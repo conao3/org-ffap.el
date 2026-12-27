@@ -4,106 +4,54 @@
 <p align="center"><a href="#installation">Install</a> | <a href="#usage">Usage</a> | <a href="#configuration">Configuration</a> | <a href="#license">License</a></p>
 <h1>org-ffap.el</h1>
 
-Track source file origins for code snippets in Org mode.
+Pasting code snippets into Org mode notes strips away their origin, making it hard to trace excerpts back to source files later. `org-ffap.el` records `ffap:` file and line-number headers automatically whenever you yank code copied with `M-w` into Org `src` or `example` blocks.
 
-## Overview
-
-org-ffap automatically records the file path and line numbers when you paste code into Org mode source blocks. This makes it easy to trace where code snippets originated from, enabling quick navigation back to the original source.
-
-## Features
-
-- Automatically captures file path and line numbers when copying code
-- Inserts source location headers when pasting into Org source blocks
-- Works with `src-block` and `example-block` environments
-- Configurable header format
+Package `org-ffap` (v0.1.0) requires Emacs 26.1+ and Org 9.1+.
 
 ## Installation
 
-### Manual
+`org-ffap.el` is installed from GitHub rather than MELPA.
 
-Clone the repository and add it to your load path:
+On Emacs 29+:
 
-```elisp
-(add-to-list 'load-path "/path/to/org-ffap.el")
-(require 'org-ffap)
-(org-ffap-mode 1)
+```emacs-lisp
+(package-vc-install "https://github.com/conao3/org-ffap.el")
 ```
 
-### use-package
+Or clone the repository and add it to `load-path`:
 
-```elisp
-(use-package org-ffap
-  :load-path "/path/to/org-ffap.el"
-  :config
-  (org-ffap-mode 1))
+```emacs-lisp
+(add-to-list 'load-path "/path/to/org-ffap.el")
+(require 'org-ffap)
+(add-hook 'org-mode-hook #'org-ffap-mode)
 ```
 
 ## Usage
 
-With `org-ffap-mode` enabled:
-
-1. Copy code from any file using `kill-ring-save` (M-w)
-2. Navigate to an Org mode buffer
-3. Put the cursor in the body of a source or example block, between its opening and closing lines
-4. Yank with `yank` (C-y)
-
-The package inserts two links above the block. Use `C-c C-o` on either link to open the corresponding line in the original file.
-Use `M-y` to replace the pasted text and update its source links.
+Enable `org-ffap-mode` in Org buffers. Copy a region from any file buffer with `M-w`, then yank it inside a `#+begin_src` or `#+begin_example` block. `org-ffap-mode` inserts `#+source-bgn:` and `#+source-end:` links above the block:
 
 ```org
-[[ffap:/path/to/file.el::10][#+source-bgn: /path/to/file.el:10]]
-[[ffap:/path/to/file.el::25][#+source-end: /path/to/file.el:25]]
-#+begin_src elisp
-(your copied code here)
+#+source-bgn: [[ffap:src/app.el::12]]
+#+source-end: [[ffap:src/app.el::24]]
+#+begin_src emacs-lisp
+(defun example ()
+  t)
 #+end_src
 ```
 
-Link directly to a named Org source block with `[[ffap:::greeting]]`
-in the same buffer or `[[ffap:examples.org::greeting]]` in another file.
-The target block must have a `#+name: greeting` line. A missing block
-reports an error at the original link.
-
-Use `M-x org-ffap-mode` to toggle source tracking. Existing links can be
-followed whenever the package is loaded.
+- Press `C-c C-o` on a `ffap:` link to jump directly to the recorded file and line number.
+- Press `M-y` after yanking to cycle the kill ring and update the `#+source-bgn:` / `#+source-end:` links to match.
+- Link to named Org blocks with `[[ffap:FILE::NAME]]`.
 
 ## Configuration
 
-### Custom Headers
-
-Modify the header format:
-
-```elisp
-(setq org-ffap-begin-header "#+source-bgn:")
-(setq org-ffap-end-header "#+source-end:")
-```
-
-### Relative paths
-
-Set `org-ffap-relative-links` to `t` to keep source links portable when you
-move an Org note and its source files together. Paths are relative to the
-Org buffer's default directory, normally the directory containing the note.
-The default is to use absolute paths; buffers that don't visit a file also
-keep absolute paths.
-
-### Supported Environments
-
-Control which block types trigger source tracking:
-
-```elisp
-(setq org-ffap-enable-env-alist '(src-block example-block))
-```
-
-## Requirements
-
-- Emacs 26.1 or later
-- Org 9.1 or later
-
-Run `make check` with Emacs and Keg on your PATH to lint, build, and test.
+| Variable | Description |
+| --- | --- |
+| `org-ffap-begin-header` | Keyword inserted for the starting line link (`#+source-bgn:` by default) |
+| `org-ffap-end-header` | Keyword inserted for the ending line link (`#+source-end:` by default) |
+| `org-ffap-enable-env-alist` | Org block environments where source headers are inserted |
+| `org-ffap-relative-links` | Store file paths relative to the current Org file when non-nil |
 
 ## License
 
-GPL-3.0
-
-## Author
-
-Naoya Yamashita
+Licensed under the GNU General Public License v3.0 (GPL-3.0).
